@@ -1,0 +1,25 @@
+# workticket_api/docker-compose.yml
+# Layanan lokal untuk development. Nilai ${...} dibaca dari file .env
+# di folder yang sama (workticket_api/.env).
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?isi POSTGRES_USER di .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}
+      POSTGRES_DB: ${POSTGRES_DB:?isi POSTGRES_DB di .env}
+    ports:
+      # Hanya bisa diakses dari laptop sendiri. Ubah POSTGRES_PORT di .env
+      # bila port 5432 sudah dipakai PostgreSQL lain.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - workticket_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  workticket_db_data:

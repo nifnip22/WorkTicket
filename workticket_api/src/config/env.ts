@@ -1,0 +1,43 @@
+// workticket_api/src/config/env.ts
+//
+// The only place where `process.env` is accessed. Other files import `env`
+// from here, ensuring that the values ​​are validated and typed.
+//
+// Bun automatically loads `.env` files, so the `dotenv` package is not required.
+// If you ever switch to Node, run it using `node --env-file=.env ...`
+// or install `dotenv` and import 'dotenv/config' on the first line of this file.
+//
+// Rule: Only variables currently used by the code should be validated here.
+// Add new variables alongside the features that utilize them
+// (see the "Phase 2", "Phase 4", and "Phase 5" markers below).
+import { z } from "zod";
+
+const schema = z.object({
+  NODE_ENV: z
+    .enum(["development", "test", "production"])
+    .default("development"),
+  PORT: z.coerce.number().int().positive().default(3000),
+
+  // Database connection address for the application and Prisma.
+  DATABASE_URL: z
+    .string()
+    .regex(/^postgres(ql)?:\/\//, "harus diawali postgresql://"),
+
+  // Phase 2: add JWT_ACCESS_SECRET, JWT_REFRESH_SECRET (min. 32 characters),
+  //         JWT_ACCESS_EXPIRES_IN, and JWT_REFRESH_EXPIRES_IN.
+  // Phase 4: add STORAGE_DRIVER ('local' | 's3'), UPLOAD_DIR, and S3_*.
+  // Phase 5: add FIREBASE_SERVICE_ACCOUNT.
+});
+
+const parsed = schema.safeParse(process.env);
+
+if (!parsed.success) {
+  console.error("Konfigurasi .env tidak valid:");
+  for (const issue of parsed.error.issues) {
+    console.error(`  - ${issue.path.map(String).join(".")}: ${issue.message}`);
+  }
+  process.exit(1);
+}
+
+export const env = parsed.data;
+export type Env = typeof env;
