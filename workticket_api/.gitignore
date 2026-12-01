@@ -1,5 +1,7 @@
 # dependencies (bun install)
 node_modules
+secrets/
+uploads/
 
 # output
 out
@@ -12,7 +14,14 @@ coverage
 
 # logs
 logs
-_.log
+_.lognifnip22@nifnip22-VivoBook-ASUSLaptop-X421EAY-K413EA:~/Documents/Workspace/workticket/workticket_api$ git diff .gitignore
+diff --git a/workticket_api/.gitignore b/workticket_api/.gitignore
+index a14702c..b909181 100644
+--- a/workticket_api/.gitignore
++++ b/workticket_api/.gitignore
+@@ -1,5 +1,7 @@
+ # dependencies (bun install)
+ node_modules
 report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 
 # dotenv environment variable files
@@ -32,3 +41,5 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 
 # Finder (MacOS) folder config
 .DS_Store
+
+/generated/prisma

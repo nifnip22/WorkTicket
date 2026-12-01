@@ -1,0 +1,249 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================ ENUM ============================
+
+enum Role {
+  admin
+  vendor
+  technician
+
+  @@map("user_role")
+}
+
+enum TicketStatus {
+  open
+  assigned
+  in_progress
+  waiting_review
+  completed
+  rejected
+  cancelled
+
+  @@map("ticket_status")
+}
+
+enum TicketPriority {
+  low
+  medium
+  high
+  urgent
+
+  @@map("ticket_priority")
+}
+
+enum AttachmentKind {
+  before
+  after
+  document
+
+  @@map("attachment_kind")
+}
+
+// ============================ MODEL ============================
+
+model Vendor {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name         String
+  contactEmail String?  @map("contact_email")
+  contactPhone String?  @map("contact_phone")
+  address      String?
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  users   User[]
+  tickets Ticket[]
+
+  @@map("vendors")
+}
+
+model User {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String    @unique // store in lowercase (normalized in the service)
+  passwordHash String    @map("password_hash")
+  fullName     String    @map("full_name")
+  phone        String?
+  role         Role
+  vendorId     String?   @map("vendor_id") @db.Uuid // null for admin
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  vendor          Vendor?               @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  refreshTokens   RefreshToken[]
+  deviceTokens    DeviceToken[]
+  notifications   Notification[]
+  syncOperations  SyncOperation[]
+  ticketsCreated  Ticket[]              @relation("TicketCreator")
+  ticketsAssigned Ticket[]              @relation("TicketAssignee")
+  statusChanges   TicketStatusHistory[]
+  comments        TicketComment[]
+  attachments     Attachment[]
+
+  @@index([vendorId])
+  @@map("users")
+}
+
+model RefreshToken {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash") // SHA-256, not the real token
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+  deviceInfo String?   @map("device_info")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model DeviceToken {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  fcmToken   String   @unique @map("fcm_token") // one token = one device
+  platform   String // e.g: android, ios
+  lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("device_tokens")
+}
+
+model Ticket {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ticketNumber String         @unique @default(dbgenerated("generate_ticket_number()")) @map("ticket_number") // e.g: WT-2026-000123
+  title        String
+  description  String?
+  category     String?
+  priority     TicketPriority @default(medium)
+  status       TicketStatus   @default(open)
+  locationText String?        @map("location_text")
+  dueAt        DateTime?      @map("due_at") @db.Timestamptz(6)
+  createdById  String         @map("created_by") @db.Uuid
+  vendorId     String?        @map("vendor_id") @db.Uuid
+  assignedToId String?        @map("assigned_to") @db.Uuid
+  version      Int            @default(1) // optimistic locking
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt    DateTime?      @map("deleted_at") @db.Timestamptz(6)
+
+  createdBy     User                  @relation("TicketCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  vendor        Vendor?               @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  assignedTo    User?                 @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: Restrict)
+  statusHistory TicketStatusHistory[]
+  comments      TicketComment[]
+  attachments   Attachment[]
+
+  @@index([vendorId, status])
+  @@index([assignedToId, status])
+  @@index([updatedAt]) // for sync
+  @@map("tickets")
+}
+
+// The history is append-only: there are no `updatedAt` or `deletedAt` fields.
+model TicketStatusHistory {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ticketId    String        @map("ticket_id") @db.Uuid
+  fromStatus  TicketStatus? @map("from_status") // null when the first ticket was created
+  toStatus    TicketStatus  @map("to_status")
+  changedById String        @map("changed_by") @db.Uuid
+  note        String?
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  ticket    Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  changedBy User   @relation(fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, createdAt])
+  @@map("ticket_status_history")
+}
+
+model TicketComment {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ticketId  String    @map("ticket_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  body      String
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, createdAt])
+  @@index([updatedAt])
+  @@map("ticket_comments")
+}
+
+model Attachment {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ticketId     String         @map("ticket_id") @db.Uuid
+  uploadedById String         @map("uploaded_by") @db.Uuid
+  fileKey      String         @unique @map("file_key") // random key in storage
+  fileName     String         @map("file_name") // real filename, for display purposes only
+  mimeType     String         @map("mime_type")
+  sizeBytes    Int            @map("size_bytes")
+  kind         AttachmentKind @default(document)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt    DateTime?      @map("deleted_at") @db.Timestamptz(6)
+
+  ticket     Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  uploadedBy User   @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([ticketId])
+  @@index([updatedAt])
+  @@map("attachments")
+}
+
+model Notification {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  type      String // e.g: ticket_assigned, status_changed, new_comment, due_soon
+  title     String
+  body      String
+  data      Json?     @db.JsonB // e.g: { ticket_id, ... } to open the related page
+  readAt    DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([updatedAt])
+  @@map("notifications")
+}
+
+// POST /sync/push is used so that resending the same operation does not result in duplicated data.
+model SyncOperation {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  clientOpId String   @map("client_op_id")
+  type       String
+  result     String // applied | conflict | rejected
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientOpId])
+  @@map("sync_operations")
+}
