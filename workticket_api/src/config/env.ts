@@ -23,13 +23,22 @@ const schema = z.object({
     .string()
     .regex(/^postgres(ql)?:\/\//, "harus diawali postgresql://"),
 
-  // Phase 2: add JWT_ACCESS_SECRET, JWT_REFRESH_SECRET (min. 32 characters),
-  //         JWT_ACCESS_EXPIRES_IN, and JWT_REFRESH_EXPIRES_IN.
+  // Phase 2: Authentication
+  JWT_ACCESS_SECRET: z.string().min(32, "minimal 32 karakter"),
+  JWT_REFRESH_SECRET: z.string().min(32, "minimal 32 karakter"),
+  JWT_ACCESS_EXPIRES_IN: z.string().default("15m"),
+  JWT_REFRESH_EXPIRES_IN: z.string().default("14d"),
+
   // Phase 4: add STORAGE_DRIVER ('local' | 's3'), UPLOAD_DIR, and S3_*.
   // Phase 5: add FIREBASE_SERVICE_ACCOUNT.
 });
 
-const parsed = schema.safeParse(process.env);
+const parsed = schema
+  .refine((e) => e.JWT_ACCESS_SECRET !== e.JWT_REFRESH_SECRET, {
+    message: "JWT_ACCESS_SECRET dan JWT_REFRESH_SECRET harus berbeda",
+    path: ["JWT_REFRESH_SECRET"],
+  })
+  .safeParse(process.env);
 
 if (!parsed.success) {
   console.error("Konfigurasi .env tidak valid:");
