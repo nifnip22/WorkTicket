@@ -4,6 +4,7 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import { docsRouter } from './docs';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { authRouter } from './modules/auth/auth.routes';
 import { healthRouter } from './modules/health/health.routes';
@@ -12,6 +13,10 @@ import { usersRouter } from './modules/users/users.routes';
 import { vendorsRouter } from './modules/vendors/vendors.routes';
 
 export const app = express();
+
+// Swagger UI requires scripts and styles that are blocked by the CSP in Helmet's default configuration, so /docs
+// is mounted BEFORE the global Helmet middleware. API routes defined below continue to use the full Helmet configuration.
+app.use('/docs', docsRouter);
 
 app.use(helmet());
 app.use(cors()); // development: all origins allowed; restrict in production if necessary

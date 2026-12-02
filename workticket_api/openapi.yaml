@@ -1,0 +1,893 @@
+openapi: 3.0.3
+info:
+  title: WorkTicket API
+  version: 0.3.0
+  description: |
+    API backend aplikasi WorkTicket: manajemen tiket pekerjaan antara perusahaan pemberi kerja (admin),
+    vendor, dan teknisi lapangan.
+
+    **Konvensi**
+    - Request dan respons berformat JSON dengan key `snake_case`. Semua id berupa UUID, semua waktu berformat ISO 8601 (UTC).
+    - Sukses: `{ "data": ... }`. Daftar menambahkan `"meta": { "page", "limit", "total" }`.
+    - Gagal: `{ "error": { "code", "message", "details" } }`. Gunakan `code` untuk logika di aplikasi, bukan `message`.
+    - Autentikasi: header `Authorization: Bearer <access_token>`. Access token berlaku 15 menit; refresh token berlaku 14 hari
+      dan **dirotasi** setiap dipakai. Memakai ulang refresh token lama mencabut seluruh sesi pengguna.
+    - Tiket memakai **optimistic locking**: kirim `version` terakhir yang Anda lihat. Versi usang menghasilkan 409 `VERSION_CONFLICT`.
+    - Data di luar cakupan peran dijawab **404**, bukan 403, agar keberadaan data tidak bocor.
+    - Kode HTTP: 400 validasi, 401 belum login atau token salah, 403 peran tidak berhak, 404 tidak ditemukan,
+      409 konflik versi atau data ganda, 422 aturan bisnis dilanggar, 429 terlalu banyak percobaan.
+servers:
+  - url: /api/v1
+    description: Server saat ini
+tags:
+  - name: Health
+    description: Pengecekan server
+  - name: Auth
+    description: Login, refresh token, logout, profil
+  - name: Users
+    description: Manajemen akun (admin dan vendor)
+  - name: Vendors
+    description: Manajemen vendor (admin)
+  - name: Tickets
+    description: Tiket pekerjaan, penugasan, dan perubahan status
+  - name: Comments
+    description: Komentar pada tiket
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: Cek server hidup
+      security: []
+      responses:
+        '200':
+          description: Server berjalan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      status: { type: string, example: ok }
+                      uptime: { type: integer, description: Detik sejak server menyala }
+                      timestamp: { type: string, format: date-time }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Login
+      description: |
+        Semua kegagalan (email tidak terdaftar, password salah, akun nonaktif) menghasilkan pesan yang sama.
+        Dibatasi 5 percobaan **gagal** per menit per IP (429 `TOO_MANY_REQUESTS`).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Berhasil login
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401':
+          description: Email atau password salah (`INVALID_CREDENTIALS`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refreshToken
+      summary: Tukar refresh token dengan pasangan token baru
+      description: |
+        Refresh token yang dipakai **tidak berlaku lagi** setelahnya; simpan kedua token baru. Memakai ulang
+        refresh token lama dianggap pencurian dan mencabut seluruh sesi pengguna.
+        Panggil secara berurutan (jangan paralel) dari aplikasi.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshRequest' }
+      responses:
+        '200':
+          description: Token baru
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401':
+          description: Refresh token tidak valid, sudah dipakai, atau kedaluwarsa (`INVALID_REFRESH_TOKEN`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Logout (mencabut refresh token)
+      description: Idempoten. Bila access token sudah kedaluwarsa, cukup hapus token di perangkat.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshRequest' }
+      responses:
+        '204': { description: Berhasil, tanpa body }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      operationId: getMe
+      summary: Profil pengguna yang sedang login
+      responses:
+        '200':
+          description: Profil beserta vendor (null untuk admin)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MeResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /users:
+    get:
+      tags: [Users]
+      operationId: listUsers
+      summary: Daftar pengguna (admin dan vendor)
+      description: Admin melihat semua akun. Vendor hanya melihat teknisi di vendornya. Teknisi mendapat 403.
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { name: role, in: query, schema: { $ref: '#/components/schemas/Role' } }
+        - { name: vendor_id, in: query, schema: { type: string, format: uuid } }
+        - { name: is_active, in: query, schema: { type: boolean } }
+        - { name: q, in: query, description: Cari di email dan nama, schema: { type: string } }
+      responses:
+        '200':
+          description: Daftar pengguna
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserListResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Users]
+      operationId: createUser
+      summary: Buat akun
+      description: |
+        - **Admin**: boleh membuat role apa pun. `vendor` dan `technician` wajib `vendor_id` vendor aktif; `admin` tidak boleh punya `vendor_id`.
+        - **Vendor**: hanya boleh membuat `technician`, otomatis di vendornya sendiri.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUserRequest' }
+      responses:
+        '201':
+          description: Akun dibuat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Email sudah terdaftar (`EMAIL_ALREADY_USED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /users/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Users]
+      operationId: getUser
+      summary: Detail pengguna
+      responses:
+        '200':
+          description: Detail pengguna
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Users]
+      operationId: updateUser
+      summary: Ubah pengguna
+      description: |
+        Mengganti `password` atau menonaktifkan akun (`is_active: false`) **mencabut seluruh sesi** pengguna itu.
+        Admin tidak dapat menonaktifkan akunnya sendiri (422 `CANNOT_DEACTIVATE_SELF`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateUserRequest' }
+      responses:
+        '200':
+          description: Pengguna diperbarui
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /vendors:
+    get:
+      tags: [Vendors]
+      operationId: listVendors
+      summary: Daftar vendor (admin)
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { name: is_active, in: query, schema: { type: boolean } }
+        - { name: q, in: query, description: Cari di nama dan email kontak, schema: { type: string } }
+      responses:
+        '200':
+          description: Daftar vendor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VendorListResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Vendors]
+      operationId: createVendor
+      summary: Buat vendor (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateVendorRequest' }
+      responses:
+        '201':
+          description: Vendor dibuat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VendorResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /vendors/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Vendors]
+      operationId: getVendor
+      summary: Detail vendor (admin)
+      responses:
+        '200':
+          description: Detail vendor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VendorResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Vendors]
+      operationId: updateVendor
+      summary: Ubah vendor (admin)
+      description: Menonaktifkan vendor hanya membuatnya tidak bisa dipilih untuk tiket baru; akun penggunanya tidak ikut nonaktif.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateVendorRequest' }
+      responses:
+        '200':
+          description: Vendor diperbarui
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VendorResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tickets:
+    get:
+      tags: [Tickets]
+      operationId: listTickets
+      summary: Daftar tiket
+      description: |
+        Otomatis dibatasi sesuai peran: admin melihat semua, vendor hanya tiket vendornya,
+        teknisi hanya tiket yang ditugaskan kepadanya. Urutan: terbaru lebih dulu.
+        Deskripsi tidak disertakan di daftar; ambil dari detail.
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/TicketStatus' } }
+        - { name: priority, in: query, schema: { $ref: '#/components/schemas/TicketPriority' } }
+        - { name: q, in: query, description: 'Cari di judul, nomor tiket, dan deskripsi', schema: { type: string } }
+      responses:
+        '200':
+          description: Daftar tiket
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TicketListResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Tickets]
+      operationId: createTicket
+      summary: Buat tiket (admin)
+      description: |
+        Nomor tiket (`WT-<tahun>-<6 digit>`) dibuat otomatis. Status awal `open`. `vendor_id` wajib dan harus vendor aktif.
+        `due_at` tidak boleh di masa lalu.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTicketRequest' }
+      responses:
+        '201':
+          description: Tiket dibuat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TicketResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /tickets/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Tickets]
+      operationId: getTicket
+      summary: Detail tiket beserta riwayat status
+      description: |
+        `allowed_transitions` dan `can_assign` menunjukkan aksi yang tersedia untuk pengguna ini, berguna untuk
+        menampilkan tombol. Server tetap memvalidasi ulang setiap permintaan.
+      responses:
+        '200':
+          description: Detail tiket
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TicketResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Tickets]
+      operationId: updateTicket
+      summary: Ubah data tiket (admin)
+      description: |
+        `version` wajib. Tiket `completed` atau `cancelled` bersifat baca-saja (422 `TICKET_READ_ONLY`).
+        Vendor hanya dapat diganti selama tiket `open` (422 `VENDOR_CHANGE_NOT_ALLOWED`).
+        Setiap perubahan menaikkan `version` satu angka.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateTicketRequest' }
+      responses:
+        '200':
+          description: Tiket diperbarui
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TicketResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /tickets/{id}/assign:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Tickets]
+      operationId: assignTicket
+      summary: Tugaskan atau ganti teknisi (vendor)
+      description: |
+        Hanya vendor pemilik tiket. Status menjadi `assigned`. Boleh dipanggil lagi saat `assigned` untuk mengganti teknisi
+        (riwayat mencatat "Teknisi diganti"). Teknisi harus aktif dan milik vendor tiket ini (422 `INVALID_TECHNICIAN`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssignRequest' }
+      responses:
+        '200':
+          description: Teknisi ditugaskan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TicketResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /tickets/{id}/transition:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Tickets]
+      operationId: transitionTicket
+      summary: Ubah status tiket
+      description: |
+        Aturan perubahan status (state machine):
+
+        | Dari | Ke | Peran | Catatan |
+        |---|---|---|---|
+        | `open` | `assigned` | vendor | lewat `POST /tickets/{id}/assign`, bukan endpoint ini |
+        | `assigned` | `in_progress` | technician | |
+        | `in_progress` | `waiting_review` | technician, vendor | |
+        | `waiting_review` | `completed` | admin | |
+        | `waiting_review` | `rejected` | admin | `note` wajib |
+        | `rejected` | `in_progress` | technician | |
+        | `open`, `assigned` | `cancelled` | admin | `note` wajib |
+
+        Perubahan yang tidak ada di tabel dijawab 422 `INVALID_TRANSITION`. Perubahan yang ada tetapi dilakukan peran yang salah
+        dijawab 403. `completed` dan `cancelled` adalah status akhir (422 `TICKET_READ_ONLY`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransitionRequest' }
+      responses:
+        '200':
+          description: Status diubah
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TicketResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /tickets/{id}/comments:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Comments]
+      operationId: listComments
+      summary: Daftar komentar tiket
+      description: Berurutan dari yang terlama. Semua pihak yang boleh melihat tiket boleh membaca komentarnya.
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        '200':
+          description: Daftar komentar
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommentListResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Comments]
+      operationId: createComment
+      summary: Tulis komentar
+      description: Tiket `completed` atau `cancelled` bersifat baca-saja (422 `TICKET_READ_ONLY`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateCommentRequest' }
+      responses:
+        '201':
+          description: Komentar dibuat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommentResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    ValidationError:
+      description: Data tidak valid (`VALIDATION_ERROR`). `details` berisi daftar `{ field, message }`.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Token tidak ada, tidak valid (`UNAUTHORIZED`), atau kedaluwarsa (`TOKEN_EXPIRED`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Peran tidak berhak (`FORBIDDEN`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Tidak ditemukan atau di luar cakupan peran (`NOT_FOUND`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Versi usang (`VERSION_CONFLICT`). `details[0].current_version` berisi versi terbaru; muat ulang data lalu coba lagi.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unprocessable:
+      description: Aturan bisnis dilanggar. Lihat `code`, misalnya `INVALID_TRANSITION`, `TICKET_READ_ONLY`, `VENDOR_NOT_FOUND`, `INVALID_TECHNICIAN`.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooManyRequests:
+      description: Terlalu banyak percobaan login gagal (`TOO_MANY_REQUESTS`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              example: VALIDATION_ERROR
+              description: Kode stabil untuk logika aplikasi
+            message:
+              type: string
+              example: Data yang dikirim tidak valid
+            details:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+              example: [{ field: email, message: Format email tidak valid }]
+
+    Meta:
+      type: object
+      properties:
+        page: { type: integer, example: 1 }
+        limit: { type: integer, example: 20 }
+        total: { type: integer, example: 42 }
+
+    Role:
+      type: string
+      enum: [admin, vendor, technician]
+    TicketStatus:
+      type: string
+      enum: [open, assigned, in_progress, waiting_review, completed, rejected, cancelled]
+    TicketPriority:
+      type: string
+      enum: [low, medium, high, urgent]
+
+    # ---------- Auth ----------
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: teknisi@workticket.test }
+        password: { type: string, example: Password123! }
+        device_info: { type: string, maxLength: 200, example: 'Pixel 7, Android 14' }
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token: { type: string }
+    AuthUser:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        full_name: { type: string }
+        phone: { type: string, nullable: true }
+        role: { $ref: '#/components/schemas/Role' }
+        vendor_id: { type: string, format: uuid, nullable: true }
+    LoginResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            access_token: { type: string }
+            refresh_token: { type: string }
+            user: { $ref: '#/components/schemas/AuthUser' }
+    TokenResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            access_token: { type: string }
+            refresh_token: { type: string }
+    MeResponse:
+      type: object
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/AuthUser'
+            - type: object
+              properties:
+                vendor:
+                  type: object
+                  nullable: true
+                  properties:
+                    id: { type: string, format: uuid }
+                    name: { type: string }
+
+    # ---------- Users ----------
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        full_name: { type: string }
+        phone: { type: string, nullable: true }
+        role: { $ref: '#/components/schemas/Role' }
+        vendor_id: { type: string, format: uuid, nullable: true }
+        is_active: { type: boolean }
+        last_login_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    UserResponse:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/User' }
+    UserListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/User' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    CreateUserRequest:
+      type: object
+      required: [email, password, full_name]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8, maxLength: 128 }
+        full_name: { type: string, maxLength: 120 }
+        phone: { type: string, maxLength: 30 }
+        role: { $ref: '#/components/schemas/Role' }
+        vendor_id: { type: string, format: uuid, description: Wajib untuk role vendor dan technician (diisi otomatis bila pembuatnya vendor) }
+    UpdateUserRequest:
+      type: object
+      minProperties: 1
+      properties:
+        full_name: { type: string, maxLength: 120 }
+        phone: { type: string, nullable: true, maxLength: 30 }
+        is_active: { type: boolean }
+        password: { type: string, minLength: 8, maxLength: 128 }
+
+    # ---------- Vendors ----------
+    Vendor:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        contact_email: { type: string, format: email, nullable: true }
+        contact_phone: { type: string, nullable: true }
+        address: { type: string, nullable: true }
+        is_active: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    VendorResponse:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/Vendor' }
+    VendorListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Vendor' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    CreateVendorRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 150 }
+        contact_email: { type: string, format: email }
+        contact_phone: { type: string, maxLength: 30 }
+        address: { type: string, maxLength: 500 }
+    UpdateVendorRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, maxLength: 150 }
+        contact_email: { type: string, format: email, nullable: true }
+        contact_phone: { type: string, nullable: true, maxLength: 30 }
+        address: { type: string, nullable: true, maxLength: 500 }
+        is_active: { type: boolean }
+
+    # ---------- Tickets ----------
+    Ticket:
+      type: object
+      description: Ringkasan tiket (dipakai di daftar). Deskripsi hanya ada di detail.
+      properties:
+        id: { type: string, format: uuid }
+        ticket_number: { type: string, example: WT-2026-000123 }
+        title: { type: string }
+        category: { type: string, nullable: true }
+        priority: { $ref: '#/components/schemas/TicketPriority' }
+        status: { $ref: '#/components/schemas/TicketStatus' }
+        location_text: { type: string, nullable: true }
+        due_at: { type: string, format: date-time, nullable: true }
+        created_by: { type: string, format: uuid }
+        vendor_id: { type: string, format: uuid, nullable: true }
+        assigned_to: { type: string, format: uuid, nullable: true }
+        vendor:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+        assignee:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string, format: uuid }
+            full_name: { type: string }
+        version: { type: integer, description: Naik satu setiap tiket berubah. Kirim kembali saat mengubah tiket. }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    StatusHistoryItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        from_status:
+          allOf:
+            - $ref: '#/components/schemas/TicketStatus'
+          nullable: true
+          description: Kosong pada baris pertama (tiket baru dibuat)
+        to_status: { $ref: '#/components/schemas/TicketStatus' }
+        changed_by:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            full_name: { type: string }
+        note: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+    TicketDetail:
+      allOf:
+        - $ref: '#/components/schemas/Ticket'
+        - type: object
+          properties:
+            description: { type: string, nullable: true }
+            allowed_transitions:
+              type: array
+              description: Status tujuan yang boleh dipilih pengguna ini dari status saat ini
+              items: { $ref: '#/components/schemas/TicketStatus' }
+            can_assign:
+              type: boolean
+              description: true bila pengguna ini (vendor) boleh menugaskan atau mengganti teknisi
+            status_history:
+              type: array
+              items: { $ref: '#/components/schemas/StatusHistoryItem' }
+    TicketResponse:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/TicketDetail' }
+    TicketListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Ticket' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    CreateTicketRequest:
+      type: object
+      required: [title, vendor_id]
+      properties:
+        title: { type: string, minLength: 3, maxLength: 200, example: AC ruang server tidak dingin }
+        description: { type: string, maxLength: 5000 }
+        category: { type: string, maxLength: 100 }
+        priority: { $ref: '#/components/schemas/TicketPriority' }
+        location_text: { type: string, maxLength: 300 }
+        due_at: { type: string, format: date-time, description: Tidak boleh di masa lalu }
+        vendor_id: { type: string, format: uuid }
+    UpdateTicketRequest:
+      type: object
+      required: [version]
+      description: Selain `version`, minimal satu field lain harus diisi.
+      properties:
+        version: { type: integer, minimum: 1 }
+        title: { type: string, minLength: 3, maxLength: 200 }
+        description: { type: string, nullable: true, maxLength: 5000 }
+        category: { type: string, nullable: true, maxLength: 100 }
+        priority: { $ref: '#/components/schemas/TicketPriority' }
+        location_text: { type: string, nullable: true, maxLength: 300 }
+        due_at: { type: string, format: date-time, nullable: true, description: null menghapus batas waktu }
+        vendor_id: { type: string, format: uuid, description: Hanya dapat diganti saat tiket open }
+    AssignRequest:
+      type: object
+      required: [technician_id, version]
+      properties:
+        technician_id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+    TransitionRequest:
+      type: object
+      required: [to, version]
+      properties:
+        to: { $ref: '#/components/schemas/TicketStatus' }
+        note: { type: string, maxLength: 1000, description: Wajib untuk rejected dan cancelled }
+        version: { type: integer, minimum: 1 }
+
+    # ---------- Comments ----------
+    Comment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        ticket_id: { type: string, format: uuid }
+        user:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            full_name: { type: string }
+            role: { $ref: '#/components/schemas/Role' }
+        body: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CommentResponse:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/Comment' }
+    CommentListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Comment' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    CreateCommentRequest:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1, maxLength: 2000 }

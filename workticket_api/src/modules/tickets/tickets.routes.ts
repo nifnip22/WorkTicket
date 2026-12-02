@@ -4,8 +4,16 @@ import { authenticate } from '../../middleware/authenticate';
 import { authorize } from '../../middleware/authorize';
 import { validate } from '../../middleware/validate';
 import { idParamSchema } from '../../schemas';
+import * as commentsController from '../comments/comments.controller';
+import { createCommentSchema, listCommentsQuerySchema } from '../comments/comments.schema';
 import * as controller from './tickets.controller';
-import { createTicketSchema, listTicketsQuerySchema, updateTicketSchema } from './tickets.schema';
+import {
+  assignTicketSchema,
+  createTicketSchema,
+  listTicketsQuerySchema,
+  transitionTicketSchema,
+  updateTicketSchema,
+} from './tickets.schema';
 
 export const ticketsRouter = Router();
 
@@ -23,4 +31,35 @@ ticketsRouter.patch(
   validate(idParamSchema, 'params'),
   validate(updateTicketSchema),
   asyncHandler(controller.update),
+);
+
+// Assigning a technician: restricted to the vendor who owns the ticket (with limited data scope).
+ticketsRouter.post(
+  '/:id/assign',
+  authorize('vendor'),
+  validate(idParamSchema, 'params'),
+  validate(assignTicketSchema),
+  asyncHandler(controller.assign),
+);
+
+// Changing status: roles with the necessary permissions are determined by the state machine (state-machine.ts).
+ticketsRouter.post(
+  '/:id/transition',
+  validate(idParamSchema, 'params'),
+  validate(transitionTicketSchema),
+  asyncHandler(controller.transition),
+);
+
+// Comment: all parties involved in the ticket.
+ticketsRouter.get(
+  '/:id/comments',
+  validate(idParamSchema, 'params'),
+  validate(listCommentsQuerySchema, 'query'),
+  asyncHandler(commentsController.list),
+);
+ticketsRouter.post(
+  '/:id/comments',
+  validate(idParamSchema, 'params'),
+  validate(createCommentSchema),
+  asyncHandler(commentsController.create),
 );

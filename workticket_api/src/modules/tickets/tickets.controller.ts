@@ -1,5 +1,11 @@
 import type { Request, Response } from 'express';
-import type { CreateTicketInput, ListTicketsQuery, UpdateTicketInput } from './tickets.schema';
+import type {
+  AssignTicketInput,
+  CreateTicketInput,
+  ListTicketsQuery,
+  TransitionTicketInput,
+  UpdateTicketInput,
+} from './tickets.schema';
 import * as service from './tickets.service';
 
 // req.user is guaranteed to exist by the authenticate middleware in tickets.routes.ts.
@@ -20,4 +26,14 @@ export async function create(req: Request, res: Response) {
 export async function update(req: Request, res: Response) {
   const { id } = res.locals.params as { id: string };
   res.status(200).json({ data: await service.update(req.user!, id, req.body as UpdateTicketInput) });
+}
+
+export async function assign(req: Request, res: Response) {
+  const { id } = res.locals.params as { id: string };
+  res.status(200).json({ data: await service.assign(req.user!, id, req.body as AssignTicketInput) });
+}
+
+export async function transition(req: Request, res: Response) {
+  const { id } = res.locals.params as { id: string };
+  res.status(200).json({ data: await service.transition(req.user!, id, req.body as TransitionTicketInput) });
 }

@@ -1,5 +1,6 @@
 import type { Prisma } from "../../../generated/prisma/client";
 import { prisma } from "../../config/prisma";
+import type { TicketStatus } from "./state-machine";
 
 const listInclude = {
   vendor: { select: { id: true, name: true } },
@@ -48,6 +49,14 @@ export function findActiveVendor(id: string) {
   });
 }
 
+/** Eligible technicians for assignment: must have the 'technician' role, be active, and belong to the ticket's vendor. */
+export function findAssignableTechnician(id: string, vendorId: string) {
+  return prisma.user.findFirst({
+    where: { id, role: "technician", isActive: true, vendorId },
+    select: { id: true },
+  });
+}
+
 /** Create a ticket and the first history entry (null -> open) in a single transaction. */
 export function createWithHistory(
   data: Prisma.TicketUncheckedCreateInput,
@@ -82,4 +91,80 @@ export async function updateWithVersion(
     data: { ...data, version: { increment: 1 } },
   });
   return result.count;
+}
+
+/**
+ * Assigns a technician, updates the status to 'assigned', and adds a history entry—all within a single transaction.
+ * The `version` and `status` criteria are verified against the database (rather than just in the code),
+ * ensuring that two simultaneous requests cannot both succeed. Returns `false` if the criteria are no longer met.
+ */
+export function assign(args: {
+  ticketId: string;
+  expectedVersion: number;
+  fromStatus: TicketStatus;
+  technicianId: string;
+  actorId: string;
+  note: string | null;
+}): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const result = await tx.ticket.updateMany({
+      where: {
+        id: args.ticketId,
+        version: args.expectedVersion,
+        status: args.fromStatus,
+        deletedAt: null,
+      },
+      data: {
+        assignedToId: args.technicianId,
+        status: "assigned",
+        version: { increment: 1 },
+      },
+    });
+    if (result.count === 0) return false;
+
+    await tx.ticketStatusHistory.create({
+      data: {
+        ticketId: args.ticketId,
+        fromStatus: args.fromStatus,
+        toStatus: "assigned",
+        changedById: args.actorId,
+        note: args.note,
+      },
+    });
+    return true;
+  });
+}
+
+/** Updates the status and a history row in a single transaction (same rules as for 'assign'). */
+export function changeStatus(args: {
+  ticketId: string;
+  expectedVersion: number;
+  from: TicketStatus;
+  to: TicketStatus;
+  actorId: string;
+  note: string | null;
+}): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const result = await tx.ticket.updateMany({
+      where: {
+        id: args.ticketId,
+        version: args.expectedVersion,
+        status: args.from,
+        deletedAt: null,
+      },
+      data: { status: args.to, version: { increment: 1 } },
+    });
+    if (result.count === 0) return false;
+
+    await tx.ticketStatusHistory.create({
+      data: {
+        ticketId: args.ticketId,
+        fromStatus: args.from,
+        toStatus: args.to,
+        changedById: args.actorId,
+        note: args.note,
+      },
+    });
+    return true;
+  });
 }

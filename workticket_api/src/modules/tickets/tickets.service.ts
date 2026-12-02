@@ -1,10 +1,27 @@
+// Ticket business rules: register, create, view details, modify data, assign a technician, and change status.
+// Comments are handled in the comments module;
 import type { Prisma } from '../../../generated/prisma/client';
-import { AppError, ErrorCode, notFound, versionConflict } from '../../errors';
+import {
+  AppError,
+  ErrorCode,
+  forbidden,
+  invalidTransition,
+  notFound,
+  validationError,
+  versionConflict,
+} from '../../errors';
 import { toMeta, toSkipTake } from '../../schemas';
 import { ticketScope } from '../auth/scope';
 import type { AuthUser } from '../auth/tokens';
+import { FINAL_STATUSES, allowedTransitions, canAssign, findRule } from './state-machine';
 import * as repo from './tickets.repository';
-import type { CreateTicketInput, ListTicketsQuery, UpdateTicketInput } from './tickets.schema';
+import type {
+  AssignTicketInput,
+  CreateTicketInput,
+  ListTicketsQuery,
+  TransitionTicketInput,
+  UpdateTicketInput,
+} from './tickets.schema';
 
 type ListRow = Awaited<ReturnType<typeof repo.findPage>>['items'][number];
 type DetailRow = NonNullable<Awaited<ReturnType<typeof repo.findDetail>>>;
@@ -30,10 +47,14 @@ function toListItem(t: ListRow) {
   };
 }
 
-function toDetail(t: DetailRow) {
+// allowed_transitions and can_assign help the application display the appropriate buttons
+// for this user. The server still re-validates every request.
+function toDetail(t: DetailRow, actor: AuthUser) {
   return {
     ...toListItem(t),
     description: t.description,
+    allowed_transitions: allowedTransitions(t.status, actor.role).map((rule) => rule.to),
+    can_assign: actor.role === 'vendor' && canAssign(t.status),
     status_history: t.statusHistory.map((h) => ({
       id: h.id,
       from_status: h.fromStatus,
@@ -48,6 +69,18 @@ function toDetail(t: DetailRow) {
 const ticketNotFound = () => notFound('Tiket tidak ditemukan');
 const vendorNotFound = () =>
   new AppError(422, ErrorCode.VENDOR_NOT_FOUND, 'Vendor tidak ditemukan atau nonaktif');
+const readOnly = () =>
+  new AppError(
+    422,
+    ErrorCode.TICKET_READ_ONLY,
+    'Tiket yang sudah selesai atau dibatalkan tidak dapat diubah',
+  );
+
+/** Lost the race or version is outdated: fetch the latest version and report the conflict. */
+async function conflictFor(id: string, fallbackVersion: number) {
+  const latest = await repo.findBasic({ id });
+  return versionConflict(latest?.version ?? fallbackVersion);
+}
 
 export async function list(actor: AuthUser, q: ListTicketsQuery) {
   const filters: Prisma.TicketWhereInput = {
@@ -74,7 +107,7 @@ export async function list(actor: AuthUser, q: ListTicketsQuery) {
 export async function getById(actor: AuthUser, id: string) {
   const ticket = await repo.findDetail({ AND: [{ id }, ticketScope(actor)] });
   if (!ticket) throw ticketNotFound();
-  return toDetail(ticket);
+  return toDetail(ticket, actor);
 }
 
 export async function create(actor: AuthUser, input: CreateTicketInput) {
@@ -101,13 +134,7 @@ export async function update(actor: AuthUser, id: string, input: UpdateTicketInp
   const ticket = await repo.findBasic({ AND: [{ id }, ticketScope(actor)] });
   if (!ticket) throw ticketNotFound();
 
-  if (ticket.status === 'completed' || ticket.status === 'cancelled') {
-    throw new AppError(
-      422,
-      ErrorCode.TICKET_READ_ONLY,
-      'Tiket yang sudah selesai atau dibatalkan tidak dapat diubah',
-    );
-  }
+  if (FINAL_STATUSES.includes(ticket.status)) throw readOnly();
   if (input.version !== ticket.version) throw versionConflict(ticket.version);
 
   if (input.vendor_id !== undefined && input.vendor_id !== ticket.vendorId) {
@@ -132,9 +159,78 @@ export async function update(actor: AuthUser, id: string, input: UpdateTicketInp
   };
 
   const changed = await repo.updateWithVersion(id, input.version, data);
-  if (changed === 0) {
-    const latest = await repo.findBasic({ id });
-    throw versionConflict(latest?.version ?? ticket.version);
+  if (changed === 0) throw await conflictFor(id, ticket.version);
+  return getById(actor, id);
+}
+
+/** The vendor assigns (or replaces) a technician. Status: open -> assigned. */
+export async function assign(actor: AuthUser, id: string, input: AssignTicketInput) {
+  const ticket = await repo.findBasic({ AND: [{ id }, ticketScope(actor)] });
+  if (!ticket) throw ticketNotFound();
+
+  if (!canAssign(ticket.status)) {
+    throw invalidTransition(
+      ticket.status,
+      'assigned',
+      'Teknisi hanya dapat ditugaskan saat tiket berstatus open atau assigned',
+    );
   }
+  if (input.version !== ticket.version) throw versionConflict(ticket.version);
+  if (!ticket.vendorId) throw vendorNotFound();
+
+  const technician = await repo.findAssignableTechnician(input.technician_id, ticket.vendorId);
+  if (!technician) {
+    throw new AppError(
+      422,
+      ErrorCode.INVALID_TECHNICIAN,
+      'Teknisi tidak ditemukan, nonaktif, atau bukan milik vendor tiket ini',
+    );
+  }
+
+  const ok = await repo.assign({
+    ticketId: id,
+    expectedVersion: input.version,
+    fromStatus: ticket.status,
+    technicianId: technician.id,
+    actorId: actor.id,
+    note: ticket.status === 'assigned' ? 'Teknisi diganti' : null,
+  });
+  if (!ok) throw await conflictFor(id, ticket.version);
+  return getById(actor, id);
+}
+
+/** State transitions according to the state machine (state-machine.ts). */
+export async function transition(actor: AuthUser, id: string, input: TransitionTicketInput) {
+  const ticket = await repo.findBasic({ AND: [{ id }, ticketScope(actor)] });
+  if (!ticket) throw ticketNotFound();
+
+  if (FINAL_STATUSES.includes(ticket.status)) throw readOnly();
+  if (input.to === 'assigned') {
+    throw invalidTransition(
+      ticket.status,
+      'assigned',
+      'Gunakan POST /tickets/{id}/assign untuk menugaskan teknisi',
+    );
+  }
+
+  const rule = findRule(ticket.status, input.to);
+  if (!rule) throw invalidTransition(ticket.status, input.to);
+  if (!rule.roles.includes(actor.role)) {
+    throw forbidden('Peran Anda tidak boleh melakukan perubahan status ini');
+  }
+  if (rule.noteRequired && !input.note) {
+    throw validationError([{ field: 'note', message: 'Catatan wajib diisi untuk perubahan status ini' }]);
+  }
+  if (input.version !== ticket.version) throw versionConflict(ticket.version);
+
+  const ok = await repo.changeStatus({
+    ticketId: id,
+    expectedVersion: input.version,
+    from: ticket.status,
+    to: input.to,
+    actorId: actor.id,
+    note: input.note ?? null,
+  });
+  if (!ok) throw await conflictFor(id, ticket.version);
   return getById(actor, id);
 }
