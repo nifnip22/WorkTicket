@@ -7,6 +7,7 @@ import helmet from 'helmet';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { authRouter } from './modules/auth/auth.routes';
 import { healthRouter } from './modules/health/health.routes';
+import { usersRouter } from './modules/users/users.routes';
 
 export const app = express();
 
@@ -17,6 +18,7 @@ app.use(express.json({ limit: '1mb' }));
 // Route. Other modules are registered here as the phases progress.
 app.use('/api/v1/health', healthRouter);
 app.use('/api/v1/auth', authRouter);
+app.use('/api/v1/users', usersRouter);
 
 app.use(notFoundHandler); // 404 for unknown routes
 app.use(errorHandler); // MUST be last
