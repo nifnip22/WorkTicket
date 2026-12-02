@@ -1,0 +1,4 @@
+# workticket_api/bunfig.toml
+[test]
+# Executed once before all tests: ensures that the test database is being used and has been migrated.
+preload = ["./tests/helpers/setup.ts"]
