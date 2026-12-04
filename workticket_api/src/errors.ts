@@ -26,6 +26,8 @@ export const ErrorCode = {
   INVALID_TECHNICIAN: 'INVALID_TECHNICIAN',
   TOO_MANY_REQUESTS: 'TOO_MANY_REQUESTS',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
+  UNSUPPORTED_MEDIA_TYPE: 'UNSUPPORTED_MEDIA_TYPE',
+  AFTER_ATTACHMENT_REQUIRED: 'AFTER_ATTACHMENT_REQUIRED',
 } as const;
  
 /** An error intentionally thrown by the application. The errorHandler converts it into the response shown above. */

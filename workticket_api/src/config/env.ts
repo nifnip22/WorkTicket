@@ -30,6 +30,9 @@ const schema = z.object({
   JWT_REFRESH_EXPIRES_IN: z.string().default("14d"),
 
   // Phase 4: add STORAGE_DRIVER ('local' | 's3'), UPLOAD_DIR, and S3_*.
+  STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+  UPLOAD_DIR: z.string().min(1).default("uploads"),
+
   // Phase 5: add FIREBASE_SERVICE_ACCOUNT.
 });
 

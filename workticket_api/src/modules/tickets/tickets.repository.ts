@@ -13,6 +13,11 @@ const detailInclude = {
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     include: { changedBy: { select: { id: true, fullName: true } } },
   },
+  attachments: {
+    where: { deletedAt: null },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    include: { uploadedBy: { select: { id: true, fullName: true, role: true } } },
+  },
 } satisfies Prisma.TicketInclude;
 
 export async function findPage(
@@ -166,5 +171,12 @@ export function changeStatus(args: {
       },
     });
     return true;
+  });
+}
+
+/** Calculates the number of active attachments of type `after` on a ticket. */
+export function countAfterAttachments(ticketId: string): Promise<number> {
+  return prisma.attachment.count({
+    where: { ticketId, kind: 'after', deletedAt: null },
   });
 }

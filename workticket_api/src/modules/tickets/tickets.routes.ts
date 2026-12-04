@@ -6,6 +6,9 @@ import { validate } from '../../middleware/validate';
 import { idParamSchema } from '../../schemas';
 import * as commentsController from '../comments/comments.controller';
 import { createCommentSchema, listCommentsQuerySchema } from '../comments/comments.schema';
+import { uploadSingleFile } from '../../middleware/upload';
+import * as attachmentsController from '../attachments/attachments.controller';
+import { uploadAttachmentSchema } from '../attachments/attachments.schema';
 import * as controller from './tickets.controller';
 import {
   assignTicketSchema,
@@ -62,4 +65,11 @@ ticketsRouter.post(
   validate(idParamSchema, 'params'),
   validate(createCommentSchema),
   asyncHandler(commentsController.create),
+);
+ticketsRouter.post(
+  '/:id/attachments',
+  validate(idParamSchema, 'params'),
+  uploadSingleFile,
+  validate(uploadAttachmentSchema),
+  asyncHandler(attachmentsController.upload),
 );

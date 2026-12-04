@@ -11,6 +11,7 @@ import { healthRouter } from './modules/health/health.routes';
 import { ticketsRouter } from './modules/tickets/tickets.routes';
 import { usersRouter } from './modules/users/users.routes';
 import { vendorsRouter } from './modules/vendors/vendors.routes';
+import { attachmentsRouter } from './modules/attachments/attachments.routes';
 
 export const app = express();
 
@@ -28,6 +29,7 @@ app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/users', usersRouter);
 app.use('/api/v1/vendors', vendorsRouter);
 app.use('/api/v1/tickets', ticketsRouter);
+app.use('/api/v1/attachments', attachmentsRouter);
 
 app.use(notFoundHandler); // 404 for unknown routes
 app.use(errorHandler); // MUST be last

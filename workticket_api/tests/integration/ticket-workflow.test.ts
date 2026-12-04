@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { randomUUID } from 'node:crypto';
 import { prisma } from '../../src/config/prisma';
 import type { TicketStatus } from '../../src/modules/tickets/state-machine';
 import { as, createTicket, createWorld, resetDb, startServer, stopServer, tokensFor, type World } from '../helpers/testkit';
@@ -25,6 +26,20 @@ beforeEach(async () => {
     techB1: await clientOf(W.techB1.email),
   };
 });
+
+async function addAfterAttachment(ticketId: string, uploadedById: string) {
+  await prisma.attachment.create({
+    data: {
+      ticketId,
+      uploadedById,
+      fileKey: `tickets/${ticketId}/${randomUUID()}.png`,
+      fileName: 'bukti-selesai.png',
+      mimeType: 'image/png',
+      sizeBytes: 128,
+      kind: 'after',
+    },
+  });
+}
 
 // version = the number of states that have been passed through (same as the seed data).
 const VERSION: Record<TicketStatus, number> = {
@@ -61,6 +76,7 @@ describe('alur lengkap (skenario 3)', () => {
     res = await S.techA1.post(`/tickets/${id}/transition`, { to: 'in_progress', version: 2 });
     expect(res.body.data).toMatchObject({ status: 'in_progress', version: 3 });
 
+    await addAfterAttachment(id, W.techA1.id);
     res = await S.techA1.post(`/tickets/${id}/transition`, { to: 'waiting_review', version: 3 });
     expect(res.body.data).toMatchObject({ status: 'waiting_review', version: 4 });
 
@@ -83,6 +99,7 @@ describe('alur lengkap (skenario 3)', () => {
     const id = (await S.admin.post('/tickets', { title: 'Perbaikan pintu', vendor_id: W.vendorA.id })).body.data.id;
     await S.mgrA.post(`/tickets/${id}/assign`, { technician_id: W.techA1.id, version: 1 });
     await S.techA1.post(`/tickets/${id}/transition`, { to: 'in_progress', version: 2 });
+    await addAfterAttachment(id, W.techA1.id);
     await S.techA1.post(`/tickets/${id}/transition`, { to: 'waiting_review', version: 3 });
 
     const rejected = await S.admin.post(`/tickets/${id}/transition`, { to: 'rejected', note: 'Foto kurang jelas', version: 4 });
@@ -107,6 +124,7 @@ describe('alur lengkap (skenario 3)', () => {
 
   test('vendor juga boleh mengajukan review', async () => {
     const t = await mk('in_progress');
+    await addAfterAttachment(t.id, W.techA1.id);
     const res = await S.mgrA.post(`/tickets/${t.id}/transition`, { to: 'waiting_review', version: 3 });
     expect(res.status).toBe(200);
     expect(res.body.data.status).toBe('waiting_review');

@@ -23,12 +23,13 @@ export interface TransitionRule {
   to: TicketStatus;
   roles: readonly Role[];
   noteRequired: boolean;
+  requiresAfterAttachment?: boolean;
 }
 
 // 'open' -> 'assigned' is intentionally omitted here: assignment requires a technician, so it must be handled via POST /tickets/{id}/assign.
 export const TRANSITION_RULES: readonly TransitionRule[] = [
   { from: 'assigned', to: 'in_progress', roles: ['technician'], noteRequired: false },
-  { from: 'in_progress', to: 'waiting_review', roles: ['technician', 'vendor'], noteRequired: false },
+  { from: 'in_progress', to: 'waiting_review', roles: ['technician', 'vendor'], noteRequired: false, requiresAfterAttachment: true },
   { from: 'waiting_review', to: 'completed', roles: ['admin'], noteRequired: false },
   { from: 'waiting_review', to: 'rejected', roles: ['admin'], noteRequired: true },
   { from: 'rejected', to: 'in_progress', roles: ['technician'], noteRequired: false },
