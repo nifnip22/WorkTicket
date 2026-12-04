@@ -1,0 +1,13 @@
+node_modules
+generated
+.env
+.env.*
+!.env.example
+secrets
+uploads
+coverage
+tests
+.git
+*.md
+Dockerfile
+docker-compose*.yml

@@ -1,6 +1,8 @@
-# workticket_api/docker-compose.yml
-# Layanan lokal untuk development. Nilai ${...} dibaca dari file .env
-# di folder yang sama (workticket_api/.env).
+# Local service for development. Values ​​in ${...} are read from a .env file
+# located in the same folder (workticket_api/.env).
+#
+#   Database only (run the backend using `bun run dev`):  docker compose up -d db
+#   Database + API (without needing to install Bun):      docker compose up -d --build
 services:
   db:
     image: postgres:17-alpine
@@ -10,8 +12,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}
       POSTGRES_DB: ${POSTGRES_DB:?isi POSTGRES_DB di .env}
     ports:
-      # Hanya bisa diakses dari laptop sendiri. Ubah POSTGRES_PORT di .env
-      # bila port 5432 sudah dipakai PostgreSQL lain.
+      # Accessible only from your own laptop. Change POSTGRES_PORT in .env
+      # if port 5432 is already in use by another PostgreSQL instance.
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - workticket_db_data:/var/lib/postgresql/data
@@ -20,6 +22,21 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      PORT: 3000
+    ports:
+      # Exposed to the local network so that a mobile device/emulator can access it (http://<laptop-IP>:3000). 
+      # Do not run concurrently with `bun run dev`, as they use the same port.
+      - "${API_PORT:-3000}:3000"
 
 volumes:
   workticket_db_data:

@@ -8,6 +8,7 @@ import { env } from '../../src/config/env';
 import { prisma } from '../../src/config/prisma';
 import { hashPassword } from '../../src/modules/auth/password';
 import type { Role } from '../../src/modules/auth/tokens';
+import type { TicketStatus } from '../../src/modules/tickets/state-machine';
 
 export const PASSWORD = 'Password123!';
 
@@ -33,6 +34,7 @@ function assertTestDatabase() {
   }
 }
 
+/** Clears all data tables (the _prisma_migrations table is left untouched). */
 export async function resetDb() {
   assertTestDatabase();
   const list = TABLES.map((t) => `"${t}"`).join(', ');
@@ -69,6 +71,51 @@ export async function createUser(opts: {
   });
 }
 
+export function futureIso(days: number): string {
+  return new Date(Date.now() + days * 86_400_000).toISOString();
+}
+
+/** Create a ticket directly in the database (bypassing the API) in any status, for the purpose of setting up a scenario. */
+export async function createTicket(opts: {
+  vendorId: string;
+  createdById: string;
+  assignedToId?: string | null;
+  status?: TicketStatus;
+  priority?: 'low' | 'medium' | 'high' | 'urgent';
+  title?: string;
+  version?: number;
+}) {
+  counter++;
+  return prisma.ticket.create({
+    data: {
+      title: opts.title ?? `Tiket uji ${counter}`,
+      createdById: opts.createdById,
+      vendorId: opts.vendorId,
+      assignedToId: opts.assignedToId ?? null,
+      status: opts.status ?? 'open',
+      priority: opts.priority ?? 'medium',
+      version: opts.version ?? 1,
+    },
+  });
+}
+
+/** One admin, two vendors (A and B)—each with one vendor manager—and technicians: A1, A2, B1. */
+export async function createWorld() {
+  const vendorA = await createVendor('Vendor A');
+  const vendorB = await createVendor('Vendor B');
+  return {
+    vendorA,
+    vendorB,
+    admin: await createUser({ role: 'admin', email: 'admin@test.local' }),
+    mgrA: await createUser({ role: 'vendor', vendorId: vendorA.id, email: 'vendor-a@test.local' }),
+    mgrB: await createUser({ role: 'vendor', vendorId: vendorB.id, email: 'vendor-b@test.local' }),
+    techA1: await createUser({ role: 'technician', vendorId: vendorA.id, email: 'teknisi-a1@test.local' }),
+    techA2: await createUser({ role: 'technician', vendorId: vendorA.id, email: 'teknisi-a2@test.local' }),
+    techB1: await createUser({ role: 'technician', vendorId: vendorB.id, email: 'teknisi-b1@test.local' }),
+  };
+}
+export type World = Awaited<ReturnType<typeof createWorld>>;
+
 // ------------------------------- HTTP -------------------------------
 
 let server: Server | undefined;
@@ -89,10 +136,11 @@ export function stopServer() {
   server?.close();
 }
 
+/** rawBody: send text as-is (for testing malformed JSON). */
 export async function api(
   method: string,
   path: string,
-  opts: { token?: string; body?: unknown } = {},
+  opts: { token?: string; body?: unknown; rawBody?: string } = {},
 ) {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (opts.token) headers['Authorization'] = `Bearer ${opts.token}`;
@@ -100,12 +148,21 @@ export async function api(
   const res = await fetch(baseUrl + path, {
     method,
     headers,
-    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    body: opts.rawBody ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
   });
   const text = await res.text();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const body: any = text ? JSON.parse(text) : null;
   return { status: res.status, body };
+}
+
+/** HTTP client with a specific token: as(token).post('/tickets', body). */
+export function as(token: string) {
+  return {
+    get: (path: string) => api('GET', path, { token }),
+    post: (path: string, body?: unknown) => api('POST', path, { token, body }),
+    patch: (path: string, body?: unknown) => api('PATCH', path, { token, body }),
+  };
 }
 
 /** Logs in and returns token data. Throws an error if the login fails. */
