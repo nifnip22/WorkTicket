@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import type { LoginInput, RefreshInput } from './auth.schema';
+import type { LoginInput, LogoutInput, RefreshInput } from './auth.schema';
 import * as service from './auth.service';
 
 export async function login(req: Request, res: Response) {
@@ -16,8 +16,8 @@ export async function refresh(req: Request, res: Response) {
 }
 
 export async function logout(req: Request, res: Response) {
-  const { refresh_token } = req.body as RefreshInput;
-  await service.logout(req.user!.id, refresh_token); // req.user guaranteed by authenticate
+  const { refresh_token, fcm_token } = req.body as LogoutInput;
+  await service.logout(req.user!.id, refresh_token, fcm_token);
   res.status(204).send();
 }
 

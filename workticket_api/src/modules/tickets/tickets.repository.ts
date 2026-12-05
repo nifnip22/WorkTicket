@@ -1,6 +1,7 @@
 import type { Prisma } from "../../../generated/prisma/client";
 import { prisma } from "../../config/prisma";
 import type { TicketStatus } from "./state-machine";
+import * as notificationsService from "../notifications/notifications.service";
 
 const listInclude = {
   vendor: { select: { id: true, name: true } },
@@ -16,7 +17,9 @@ const detailInclude = {
   attachments: {
     where: { deletedAt: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    include: { uploadedBy: { select: { id: true, fullName: true, role: true } } },
+    include: {
+      uploadedBy: { select: { id: true, fullName: true, role: true } },
+    },
   },
 } satisfies Prisma.TicketInclude;
 
@@ -77,7 +80,13 @@ export function createWithHistory(
         changedById: actorId,
       },
     });
-    return ticket.id;
+    const pendingPush = await notificationsService.notifyTicketCreatedInTx(tx, {
+      ticketId: ticket.id,
+      ticketNumber: ticket.ticketNumber,
+      vendorId: ticket.vendorId,
+      actorId,
+    });
+    return { ticketId: ticket.id, pendingPush };
   });
 }
 
@@ -105,12 +114,13 @@ export async function updateWithVersion(
  */
 export function assign(args: {
   ticketId: string;
+  ticketNumber: string;
   expectedVersion: number;
   fromStatus: TicketStatus;
   technicianId: string;
   actorId: string;
   note: string | null;
-}): Promise<boolean> {
+}): Promise<{ ok: boolean; pendingPush: notificationsService.PendingPush[] }> {
   return prisma.$transaction(async (tx) => {
     const result = await tx.ticket.updateMany({
       where: {
@@ -125,7 +135,7 @@ export function assign(args: {
         version: { increment: 1 },
       },
     });
-    if (result.count === 0) return false;
+    if (result.count === 0) return { ok: false, pendingPush: [] };
 
     await tx.ticketStatusHistory.create({
       data: {
@@ -136,19 +146,33 @@ export function assign(args: {
         note: args.note,
       },
     });
-    return true;
+
+    const pendingPush = await notificationsService.notifyTicketAssignedInTx(
+      tx,
+      {
+        ticketId: args.ticketId,
+        ticketNumber: args.ticketNumber,
+        technicianId: args.technicianId,
+        actorId: args.actorId,
+      },
+    );
+    return { ok: true, pendingPush };
   });
 }
 
 /** Updates the status and a history row in a single transaction (same rules as for 'assign'). */
 export function changeStatus(args: {
   ticketId: string;
+  ticketNumber: string;
+  createdById: string;
+  vendorId: string | null;
+  assignedToId: string | null;
   expectedVersion: number;
   from: TicketStatus;
   to: TicketStatus;
   actorId: string;
   note: string | null;
-}): Promise<boolean> {
+}): Promise<{ ok: boolean; pendingPush: notificationsService.PendingPush[] }> {
   return prisma.$transaction(async (tx) => {
     const result = await tx.ticket.updateMany({
       where: {
@@ -159,7 +183,7 @@ export function changeStatus(args: {
       },
       data: { status: args.to, version: { increment: 1 } },
     });
-    if (result.count === 0) return false;
+    if (result.count === 0) return { ok: false, pendingPush: [] };
 
     await tx.ticketStatusHistory.create({
       data: {
@@ -170,13 +194,23 @@ export function changeStatus(args: {
         note: args.note,
       },
     });
-    return true;
+
+    const pendingPush = await notificationsService.notifyStatusChangedInTx(tx, {
+      ticketId: args.ticketId,
+      ticketNumber: args.ticketNumber,
+      toStatus: args.to,
+      createdById: args.createdById,
+      vendorId: args.vendorId,
+      assignedToId: args.assignedToId,
+      actorId: args.actorId,
+    });
+    return { ok: true, pendingPush };
   });
 }
 
 /** Calculates the number of active attachments of type `after` on a ticket. */
 export function countAfterAttachments(ticketId: string): Promise<number> {
   return prisma.attachment.count({
-    where: { ticketId, kind: 'after', deletedAt: null },
+    where: { ticketId, kind: "after", deletedAt: null },
   });
 }

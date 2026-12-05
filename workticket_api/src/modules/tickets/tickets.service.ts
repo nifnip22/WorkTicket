@@ -1,6 +1,7 @@
 // Ticket business rules: register, create, view details, modify data, assign a technician, and change status.
 // Comments are handled in the comments module;
 import type { Prisma } from "../../../generated/prisma/client";
+import * as notificationsService from "../notifications/notifications.service";
 import {
   AppError,
   ErrorCode,
@@ -143,7 +144,7 @@ export async function create(actor: AuthUser, input: CreateTicketInput) {
   const vendor = await repo.findActiveVendor(input.vendor_id);
   if (!vendor) throw vendorNotFound();
 
-  const id = await repo.createWithHistory(
+  const { ticketId, pendingPush } = await repo.createWithHistory(
     {
       title: input.title,
       description: input.description ?? null,
@@ -156,7 +157,8 @@ export async function create(actor: AuthUser, input: CreateTicketInput) {
     },
     actor.id,
   );
-  return getById(actor, id);
+  await notificationsService.dispatchPush(pendingPush);
+  return getById(actor, ticketId);
 }
 
 export async function update(
@@ -231,8 +233,9 @@ export async function assign(
     );
   }
 
-  const ok = await repo.assign({
+  const { ok, pendingPush } = await repo.assign({
     ticketId: id,
+    ticketNumber: ticket.ticketNumber,
     expectedVersion: input.version,
     fromStatus: ticket.status,
     technicianId: technician.id,
@@ -240,6 +243,7 @@ export async function assign(
     note: ticket.status === "assigned" ? "Teknisi diganti" : null,
   });
   if (!ok) throw await conflictFor(id, ticket.version);
+  await notificationsService.dispatchPush(pendingPush);
   return getById(actor, id);
 }
 
@@ -286,8 +290,12 @@ export async function transition(
   }
   if (input.version !== ticket.version) throw versionConflict(ticket.version);
 
-  const ok = await repo.changeStatus({
+  const { ok, pendingPush } = await repo.changeStatus({
     ticketId: id,
+    ticketNumber: ticket.ticketNumber,
+    createdById: ticket.createdById,
+    vendorId: ticket.vendorId,
+    assignedToId: ticket.assignedToId,
     expectedVersion: input.version,
     from: ticket.status,
     to: input.to,
@@ -295,5 +303,6 @@ export async function transition(
     note: input.note ?? null,
   });
   if (!ok) throw await conflictFor(id, ticket.version);
+  await notificationsService.dispatchPush(pendingPush);
   return getById(actor, id);
 }

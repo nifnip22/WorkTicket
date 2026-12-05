@@ -1,5 +1,6 @@
 import { AppError } from '../../errors';
 import { hashPassword, verifyPassword } from './password';
+import * as devicesService from '../devices/devices.service';
 import * as repo from './auth.repository';
 import type { LoginInput } from './auth.schema';
 import {
@@ -96,8 +97,9 @@ export async function refresh(refreshToken: string) {
   return { access_token: accessToken, refresh_token: next.token };
 }
 
-export async function logout(userId: string, refreshToken: string): Promise<void> {
+export async function logout(userId: string, refreshToken: string, fcmToken?: string,): Promise<void> {
   await repo.revokeRefreshToken(userId, hashRefreshToken(refreshToken));
+  await devicesService.removeOnLogout(userId, fcmToken);
 }
 
 export async function me(userId: string) {

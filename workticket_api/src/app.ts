@@ -12,6 +12,9 @@ import { ticketsRouter } from './modules/tickets/tickets.routes';
 import { usersRouter } from './modules/users/users.routes';
 import { vendorsRouter } from './modules/vendors/vendors.routes';
 import { attachmentsRouter } from './modules/attachments/attachments.routes';
+import { devicesRouter } from './modules/devices/devices.routes';
+import { notificationsRouter } from './modules/notifications/notifications.routes';
+import { syncRouter } from './modules/sync/sync.routes';
 
 export const app = express();
 
@@ -30,6 +33,9 @@ app.use('/api/v1/users', usersRouter);
 app.use('/api/v1/vendors', vendorsRouter);
 app.use('/api/v1/tickets', ticketsRouter);
 app.use('/api/v1/attachments', attachmentsRouter);
+app.use('/api/v1/devices', devicesRouter);
+app.use('/api/v1/notifications', notificationsRouter);
+app.use('/api/v1/sync', syncRouter);
 
 app.use(notFoundHandler); // 404 for unknown routes
 app.use(errorHandler); // MUST be last

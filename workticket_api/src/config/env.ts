@@ -34,6 +34,12 @@ const schema = z.object({
   UPLOAD_DIR: z.string().min(1).default("uploads"),
 
   // Phase 5: add FIREBASE_SERVICE_ACCOUNT.
+  // Phase 5: Notifications (FCM)
+  FIREBASE_SERVICE_ACCOUNT: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
 });
 
 const parsed = schema
