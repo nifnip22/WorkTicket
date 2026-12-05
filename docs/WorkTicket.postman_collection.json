@@ -876,6 +876,55 @@
           ]
         },
         {
+          "name": "Unggah bukti foto (after)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tickets/{{ticketId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tickets",
+                "{{ticketId}}",
+                "attachments"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "sample-after.png"
+                },
+                {
+                  "key": "kind",
+                  "type": "text",
+                  "value": "after"
+                }
+              ]
+            },
+            "description": "Mulai Fase 4, langkah ini baru berhasil setelah teknisi mengunggah minimal satu foto berjenis 'after'. Tambahkan request unggah foto sebelum langkah ini."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"lampiran after tersimpan\", () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.data.kind).to.eql(\"after\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Ajukan review (waiting_review)",
           "request": {
             "method": "POST",

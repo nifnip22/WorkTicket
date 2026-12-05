@@ -1,0 +1,247 @@
+$ bun test --coverage
+bun test v1.4.5 (a7733435c)
+
+tests/integration/users-rbac.test.ts:
+(pass) akses dasar > tanpa token: 401 [614.33ms]
+(pass) akses dasar > teknisi: 403 pada semua route /users [547.07ms]
+(pass) GET /users dan /users/:id: cakupan data > vendor A hanya melihat teknisi vendornya sendiri [452.22ms]
+(pass) GET /users dan /users/:id: cakupan data > filter vendor_id vendor lain tidak melonggarkan cakupan [366.38ms]
+(pass) GET /users dan /users/:id: cakupan data > vendor tidak bisa melihat akun role vendor atau admin lewat filter [370.81ms]
+(pass) GET /users dan /users/:id: cakupan data > vendor A membuka teknisi sendiri: 200; teknisi vendor B dan admin: 404 [403.37ms]
+(pass) GET /users dan /users/:id: cakupan data > ID bukan UUID: 400 VALIDATION_ERROR [350.49ms]
+(pass) GET /users dan /users/:id: cakupan data > admin melihat semua, bisa memfilter, mencari, dan memakai pagination [350.45ms]
+(pass) POST /users > vendor A membuat teknisi: vendor_id otomatis vendor A, email dinormalisasi, bisa login [873.31ms]
+(pass) POST /users > vendor tidak boleh membuat role vendor atau admin: 403 [354.91ms]
+(pass) POST /users > vendor A tidak boleh membuat akun di vendor B: 403 [411.24ms]
+(pass) POST /users > admin membuat akun vendor untuk vendor B: 201 [666.91ms]
+(pass) POST /users > admin: teknisi tanpa vendor_id, atau admin dengan vendor_id: 400 [321.36ms]
+(pass) POST /users > vendor tidak ada atau nonaktif: 422 VENDOR_NOT_FOUND [301.87ms]
+(pass) POST /users > email ganda (tidak peka huruf besar): 409 EMAIL_ALREADY_USED [317.70ms]
+(pass) POST /users > password kurang dari 8 karakter: 400 [294.75ms]
+(pass) PATCH /users/:id > vendor A mengubah nama dan telepon teknisinya; null menghapus telepon [317.72ms]
+(pass) PATCH /users/:id > vendor A mengubah teknisi vendor B: 404 dan data tidak berubah [302.49ms]
+(pass) PATCH /users/:id > menonaktifkan akun: tidak bisa login lagi dan refresh token lama dicabut [811.17ms]
+(pass) PATCH /users/:id > reset password: sesi lama dicabut, password lama gagal, password baru berhasil [1414.13ms]
+(pass) PATCH /users/:id > admin tidak bisa menonaktifkan akunnya sendiri: 422 [333.50ms]
+(pass) PATCH /users/:id > body kosong: 400 [284.50ms]
+
+tests/integration/tickets.test.ts:
+(pass) POST /tickets > admin membuat tiket: nomor otomatis, status open, riwayat pertama tercatat [385.56ms]
+(pass) POST /tickets > prioritas default medium dan nomor tiket bertambah berurutan [422.25ms]
+(pass) POST /tickets > teknisi dan vendor tidak boleh membuat tiket: 403 (skenario 2) [562.91ms]
+(pass) POST /tickets > body kosong: 400 dengan details untuk title dan vendor_id (skenario 9) [303.15ms]
+(pass) POST /tickets > tipe data salah: 400 (skenario 9) [289.04ms]
+(pass) POST /tickets > due_at di masa lalu atau format salah: 400 pada field due_at [282.62ms]
+(pass) POST /tickets > vendor tidak ada atau nonaktif: 422 VENDOR_NOT_FOUND [290.90ms]
+(pass) GET /tickets: daftar, cakupan, filter > admin melihat semua; vendor hanya tiket vendornya; teknisi hanya yang ditugaskan [1400.84ms]
+(pass) GET /tickets: daftar, cakupan, filter > filter status, priority, dan q (tidak peka huruf besar; nomor tiket juga bisa dicari) [534.37ms]
+(pass) GET /tickets: daftar, cakupan, filter > filter dari klien tidak bisa melonggarkan cakupan vendor [386.58ms]
+(pass) GET /tickets: daftar, cakupan, filter > pagination dan meta [449.83ms]
+(pass) GET /tickets: daftar, cakupan, filter > daftar tidak memuat deskripsi, tetapi memuat vendor dan teknisi [399.86ms]
+(pass) GET /tickets: daftar, cakupan, filter > tiket yang di-soft-delete tidak muncul [347.88ms]
+(pass) GET /tickets: daftar, cakupan, filter > query tidak valid: 400 [315.50ms]
+(pass) GET /tickets/:id > cakupan: milik sendiri 200; milik vendor lain, tidak ditugaskan, atau dihapus 404; bukan uuid 400 [1078.81ms]
+(pass) GET /tickets/:id > detail memuat deskripsi, riwayat, allowed_transitions, dan can_assign sesuai peran [804.51ms]
+(pass) PATCH /tickets/:id > admin mengubah data: 200, version naik satu, perubahan tersimpan [304.92ms]
+(pass) PATCH /tickets/:id > null menghapus deskripsi dan batas waktu [409.22ms]
+(pass) PATCH /tickets/:id > tanpa version atau hanya version: 400 [323.05ms]
+(pass) PATCH /tickets/:id > version usang: 409 VERSION_CONFLICT dengan current_version [359.10ms]
+(pass) PATCH /tickets/:id > dua perubahan bersamaan dengan version sama: satu berhasil, satu 409 (skenario 5) [326.86ms]
+(pass) PATCH /tickets/:id > tiket completed bersifat baca-saja: 422 TICKET_READ_ONLY [325.52ms]
+(pass) PATCH /tickets/:id > vendor hanya bisa diganti saat open; vendor tujuan harus ada [368.30ms]
+(pass) PATCH /tickets/:id > vendor dan teknisi tidak boleh mengubah data tiket: 403 [507.99ms]
+
+tests/integration/ticket-workflow.test.ts:
+(pass) alur lengkap (skenario 3) > open > assigned > in_progress > waiting_review > completed, dengan riwayat dan versi benar [1671.17ms]
+(pass) alur lengkap (skenario 3) > jalur penolakan: rejected (dengan catatan), diperbaiki, lalu selesai [1736.99ms]
+(pass) alur lengkap (skenario 3) > pembatalan oleh admin dari open dan dari assigned (catatan wajib) [1715.33ms]
+(pass) alur lengkap (skenario 3) > vendor juga boleh mengajukan review [1539.57ms]
+(pass) alur lengkap (skenario 3) > mengganti teknisi saat assigned: riwayat mencatat "Teknisi diganti", akses pindah ke teknisi baru [1477.88ms]
+(pass) penugasan: aturan dan hak akses > hanya vendor pemilik tiket: admin dan teknisi 403, vendor lain 404 [1497.61ms]
+(pass) penugasan: aturan dan hak akses > teknisi harus aktif, berperan technician, dan milik vendor tiket: 422 INVALID_TECHNICIAN [1517.48ms]
+(pass) penugasan: aturan dan hak akses > tidak bisa menugaskan setelah pengerjaan dimulai: 422 INVALID_TRANSITION [1400.60ms]
+(pass) state machine (skenario 4) > transisi yang melompat atau mundur: 422 INVALID_TRANSITION [1481.90ms]
+(pass) state machine (skenario 4) > menuju assigned lewat transition ditolak dengan petunjuk memakai /assign [1414.69ms]
+(pass) state machine (skenario 4) > status akhir (completed, cancelled) tidak bisa diubah: 422 TICKET_READ_ONLY [1421.59ms]
+(pass) state machine (skenario 4) > peran yang salah: 403 FORBIDDEN [1409.26ms]
+(pass) state machine (skenario 4) > catatan wajib untuk rejected dan cancelled: 400 pada field note [1416.89ms]
+(pass) state machine (skenario 4) > teknisi lain dan vendor lain tidak bisa mengubah status: 404 [1427.94ms]
+(pass) konflik versi (skenario 5) > admin mengubah data saat teknisi memegang versi lama: 409, tanpa efek samping, lalu berhasil setelah muat ulang [1610.83ms]
+(pass) konflik versi (skenario 5) > penugasan dengan version usang: 409 [1598.89ms]
+(pass) validasi input (skenario 9) > transition: to tidak dikenal, version bukan angka, version hilang, catatan terlalu panjang: 400 [1427.14ms]
+(pass) validasi input (skenario 9) > assign: technician_id hilang atau bukan uuid: 400 [1422.65ms]
+(pass) validasi input (skenario 9) > ID tiket bukan uuid: 400 pada semua route bertanda ID [1410.13ms]
+(pass) komentar > teknisi menulis komentar; daftar berurutan dari yang terlama dan bisa dipaginasi [1716.10ms]
+(pass) komentar > pihak di luar tiket tidak bisa membaca maupun menulis: 404 [1619.84ms]
+(pass) komentar > komentar kosong, hanya spasi, atau lebih dari 2000 karakter: 400 [1777.32ms]
+(pass) komentar > tiket completed atau cancelled tidak menerima komentar baru: 422 TICKET_READ_ONLY [1449.69ms]
+
+tests/integration/vendors.test.ts:
+(pass) hak akses > tanpa token 401; vendor dan teknisi 403 pada semua route /vendors [574.77ms]
+(pass) CRUD oleh admin > buat, baca, ubah, dan nonaktifkan vendor [301.42ms]
+(pass) CRUD oleh admin > daftar: filter is_active, pencarian q, dan pagination [343.42ms]
+(pass) CRUD oleh admin > ID tidak dikenal 404; bukan uuid 400 [288.20ms]
+(pass) validasi input (skenario 9) > nama kosong, email tidak valid, atau tipe salah: 400 dengan details [279.51ms]
+(pass) validasi input (skenario 9) > PATCH dengan body kosong atau is_active bukan boolean: 400 [275.31ms]
+
+tests/integration/auth.test.ts:
+(pass) POST /auth/login > kredensial benar: 200, token, dan data pengguna tanpa password_hash [271.26ms]
+(pass) POST /auth/login > email dinormalisasi: huruf besar dan spasi tetap bisa login [265.67ms]
+(pass) POST /auth/login > password salah dan email tidak terdaftar: 401 dengan pesan yang sama [708.13ms]
+(pass) POST /auth/login > akun nonaktif: 401 INVALID_CREDENTIALS [266.92ms]
+(pass) POST /auth/login > body tidak valid: 400 VALIDATION_ERROR dengan details per field [35.58ms]
+(pass) POST /auth/login > refresh token disimpan sebagai hash SHA-256 dan last_login_at terisi [276.72ms]
+(pass) GET /auth/me > tanpa token: 401 UNAUTHORIZED [34.83ms]
+(pass) GET /auth/me > token palsu: 401 [37.73ms]
+(pass) GET /auth/me > token kedaluwarsa: 401 TOKEN_EXPIRED [35.23ms]
+(pass) GET /auth/me > token valid: 200 dengan profil dan vendor [378.98ms]
+(pass) GET /auth/me > akun dinonaktifkan setelah login: /me ditolak 401 [270.14ms]
+(pass) POST /auth/refresh > rotasi: token baru berbeda, bisa dipakai, token lama tercatat dicabut [354.43ms]
+(pass) POST /auth/refresh > token lama dipakai ulang: 401, dan token baru hasil rotasi ikut dicabut [298.44ms]
+(pass) POST /auth/refresh > access token tidak bisa dipakai sebagai refresh token: 401 [294.86ms]
+(pass) POST /auth/refresh > refresh token yang sudah kedaluwarsa di database: 401 [326.06ms]
+(pass) POST /auth/refresh > akun dinonaktifkan: refresh ditolak 401 dan semua sesi dicabut [305.49ms]
+(pass) POST /auth/refresh > body kosong: 400 VALIDATION_ERROR [33.94ms]
+(pass) POST /auth/logout > mencabut refresh token: 204, lalu refresh dengan token itu ditolak [275.51ms]
+(pass) POST /auth/logout > tanpa access token: 401 [294.51ms]
+(pass) POST /auth/logout > idempoten: logout dua kali tetap 204 [296.81ms]
+(pass) POST /auth/logout > tidak bisa mencabut refresh token milik pengguna lain [542.91ms]
+
+tests/integration/attachments.test.ts:
+(pass) Fase 4 — File Storage & Attachments (Skenario 6) > menolak file .exe atau palsu yang disamarkan menjadi .jpg dengan 415 [71.11ms]
+(pass) Fase 4 — File Storage & Attachments (Skenario 6) > menolak foto melebihi 5 MB dengan 413 [48.94ms]
+(pass) Fase 4 — File Storage & Attachments (Skenario 6) > menolak unggah oleh pengguna tanpa hak (vendor lain) dengan 403 [5.93ms]
+(pass) Fase 4 — File Storage & Attachments (Skenario 6) > menolak transisi in_progress -> waiting_review (422) jika belum ada lampiran berjenis after [50.42ms]
+(pass) Fase 4 — File Storage & Attachments (Skenario 6) > berhasil unggah foto after, tampil di detail tiket, bisa diunduh pihak berhak, ditolak 403 pihak lain, dan lolos transisi waiting_review [145.50ms]
+
+tests/integration/sync.test.ts:
+(pass) sinkronisasi offline (skenario 8) > GET /sync/pull membatasi sesuai peran, memakai cursor server_time, dan menyertakan tombstone [1263.99ms]
+(pass) sinkronisasi offline (skenario 8) > POST /sync/push bersifat idempoten (applied lalu duplicate) dan mendeteksi conflict serta rejected [1192.17ms]
+
+tests/integration/notifications.test.ts:
+(pass) notifikasi & FCM (skenario 7) > penugasan tiket menghasilkan notifikasi in-app dan memanggil FCM dengan payload yang benar [1133.24ms]
+(pass) notifikasi & FCM (skenario 7) > token FCM yang dilaporkan tidak valid otomatis dihapus dari database [1019.68ms]
+(pass) notifikasi & FCM (skenario 7) > logout menghapus fcm_token perangkat dan read-all menandai semua notifikasi [1293.45ms]
+(pass) notifikasi & FCM (skenario 7) > job dueSoonReminder mengirim pengingat jatuh tempo dan tidak menggandakan notifikasi [1155.80ms]
+
+tests/unit/auth-utils.test.ts:
+(pass) password > hash bukan teks asli dan bisa diverifikasi [447.61ms]
+(pass) password > password salah ditolak [487.35ms]
+(pass) password > hash dua kali berbeda (salt acak) [455.59ms]
+(pass) password > hash yang rusak menghasilkan false, bukan error [1.37ms]
+(pass) access token > sign lalu verify mengembalikan data pengguna [0.94ms]
+(pass) access token > admin tanpa vendor: vendorId bernilai null [0.58ms]
+(pass) access token > payload yang dimodifikasi (naik jadi admin) ditolak [0.60ms]
+(pass) access token > token kedaluwarsa ditolak [0.76ms]
+(pass) access token > token yang ditandatangani secret refresh ditolak sebagai access token [0.52ms]
+(pass) refresh token > sign lalu verify mengembalikan userId dan jti [0.47ms]
+(pass) refresh token > dua token untuk pengguna yang sama berbeda (jti unik) [0.36ms]
+(pass) refresh token > access token ditolak sebagai refresh token [0.39ms]
+(pass) refresh token > hashRefreshToken menghasilkan SHA-256 heksadesimal 64 karakter yang stabil [0.70ms]
+
+tests/unit/openapi.test.ts:
+(pass) openapi.yaml > versi OpenAPI 3.0.x dengan info dan server [0.40ms]
+(pass) openapi.yaml > semua $ref menunjuk target yang ada [2.38ms]
+(pass) openapi.yaml > operationId ada dan unik [0.34ms]
+(pass) openapi.yaml > setiap operasi punya respons sukses (2xx) [0.25ms]
+(pass) openapi.yaml > endpoint inti terdaftar [0.19ms]
+
+tests/unit/scope.test.ts:
+(pass) ticketScope > admin: semua tiket yang belum dihapus [0.04ms]
+(pass) ticketScope > vendor: hanya tiket vendornya [0.03ms]
+(pass) ticketScope > technician: hanya tiket yang ditugaskan padanya [0.02ms]
+(pass) ticketScope > vendor tanpa vendor_id: tidak melihat apa pun [0.02ms]
+(pass) userScope > admin: semua pengguna [0.05ms]
+(pass) userScope > vendor: hanya teknisi di vendornya [0.04ms]
+(pass) userScope > technician dan vendor tanpa vendor_id: tidak melihat apa pun [0.05ms]
+
+tests/unit/state-machine.test.ts:
+(pass) findRule > alur normal ada: assigned > in_progress > waiting_review > completed [0.07ms]
+(pass) findRule > jalur penolakan: waiting_review > rejected (catatan wajib) > in_progress [0.04ms]
+(pass) findRule > pembatalan dari open dan assigned wajib catatan [0.03ms]
+(pass) findRule > transisi yang melompat atau mundur tidak ada [0.04ms]
+(pass) findRule > open ke assigned tidak lewat transition (harus lewat assign) [0.02ms]
+(pass) findRule > status akhir tidak punya jalan keluar [0.14ms]
+(pass) allowedTransitions > teknisi: memulai dan memperbaiki pekerjaan, tidak bisa menyetujui [0.13ms]
+(pass) allowedTransitions > vendor dan teknisi boleh mengajukan review; admin tidak [0.07ms]
+(pass) allowedTransitions > admin: menyetujui, menolak, dan membatalkan [0.08ms]
+(pass) canAssign > hanya saat open atau assigned [0.07ms]
+-------------------------------------------------------|---------|---------|-------------------
+File                                                   | % Funcs | % Lines | Uncovered Line #s
+-------------------------------------------------------|---------|---------|-------------------
+All files                                              |   92.35 |   94.46 |
+ src/app.ts                                            |  100.00 |  100.00 | 
+ src/config/env.ts                                     |  100.00 |   87.88 | 53-55,57
+ src/config/firebase.ts                                |   40.00 |   27.69 | 31-33,36-41,44-55,66,72-74,77-84,86-93,96,98-102
+ src/config/logger.ts                                  |  100.00 |  100.00 | 
+ src/config/prisma.ts                                  |  100.00 |  100.00 | 
+ src/docs.ts                                           |    0.00 |   92.31 | 16
+ src/errors.ts                                         |  100.00 |  100.00 | 
+ src/jobs/dueSoonReminder.ts                           |   75.00 |   80.00 | 91-92,94-107,109
+ src/middleware/asyncHandler.ts                        |  100.00 |  100.00 | 
+ src/middleware/authenticate.ts                        |  100.00 |  100.00 | 
+ src/middleware/authorize.ts                           |  100.00 |   87.50 | 8
+ src/middleware/errorHandler.ts                        |   66.67 |   38.10 | 10-11,21-23,25-26,29-31,33,36-37
+ src/middleware/rateLimit.ts                           |   50.00 |   92.31 | 15
+ src/middleware/upload.ts                              |  100.00 |  100.00 | 
+ src/middleware/validate.ts                            |  100.00 |  100.00 | 
+ src/modules/attachments/attachments.controller.ts     |   80.00 |   82.76 | 23,30-33
+ src/modules/attachments/attachments.repository.ts     |  100.00 |  100.00 | 
+ src/modules/attachments/attachments.routes.ts         |  100.00 |  100.00 | 
+ src/modules/attachments/attachments.schema.ts         |  100.00 |  100.00 | 
+ src/modules/attachments/attachments.service.ts        |   75.00 |   86.82 | 52,57-61,72,121,123-124,141,153-156,158,176
+ src/modules/auth/auth.controller.ts                   |  100.00 |  100.00 | 
+ src/modules/auth/auth.repository.ts                   |  100.00 |  100.00 | 
+ src/modules/auth/auth.routes.ts                       |  100.00 |  100.00 | 
+ src/modules/auth/auth.schema.ts                       |  100.00 |  100.00 | 
+ src/modules/auth/auth.service.ts                      |  100.00 |   97.30 | 92-93
+ src/modules/auth/password.ts                          |  100.00 |  100.00 | 
+ src/modules/auth/scope.ts                             |  100.00 |   91.30 | 18-19
+ src/modules/auth/tokens.ts                            |  100.00 |   96.30 | 43,86
+ src/modules/comments/comments.controller.ts           |  100.00 |  100.00 | 
+ src/modules/comments/comments.repository.ts           |   75.00 |   95.24 | 24-25
+ src/modules/comments/comments.schema.ts               |  100.00 |  100.00 | 
+ src/modules/comments/comments.service.ts              |  100.00 |  100.00 | 
+ src/modules/devices/devices.controller.ts             |  100.00 |  100.00 | 
+ src/modules/devices/devices.repository.ts             |  100.00 |  100.00 | 
+ src/modules/devices/devices.routes.ts                 |  100.00 |  100.00 | 
+ src/modules/devices/devices.schema.ts                 |  100.00 |  100.00 | 
+ src/modules/devices/devices.service.ts                |  100.00 |  100.00 | 
+ src/modules/health/health.routes.ts                   |    0.00 |   36.36 | 8-14
+ src/modules/notifications/notifications.controller.ts |  100.00 |  100.00 | 
+ src/modules/notifications/notifications.repository.ts |  100.00 |  100.00 | 
+ src/modules/notifications/notifications.routes.ts     |  100.00 |  100.00 | 
+ src/modules/notifications/notifications.schema.ts     |  100.00 |  100.00 | 
+ src/modules/notifications/notifications.service.ts    |   90.48 |   97.70 | 148,174,228-229
+ src/modules/sync/sync.controller.ts                   |  100.00 |  100.00 | 
+ src/modules/sync/sync.repository.ts                   |  100.00 |   93.85 | 13-14,19-20
+ src/modules/sync/sync.routes.ts                       |  100.00 |  100.00 | 
+ src/modules/sync/sync.schema.ts                       |  100.00 |  100.00 | 
+ src/modules/sync/sync.service.ts                      |   70.00 |   84.81 | 50,85-95,98-106,144-145,202
+ src/modules/tickets/state-machine.ts                  |  100.00 |  100.00 | 
+ src/modules/tickets/tickets.controller.ts             |  100.00 |  100.00 | 
+ src/modules/tickets/tickets.repository.ts             |  100.00 |  100.00 | 
+ src/modules/tickets/tickets.routes.ts                 |  100.00 |  100.00 | 
+ src/modules/tickets/tickets.schema.ts                 |  100.00 |  100.00 | 
+ src/modules/tickets/tickets.service.ts                |  100.00 |   99.57 | 194
+ src/modules/users/users.controller.ts                 |  100.00 |  100.00 | 
+ src/modules/users/users.repository.ts                 |  100.00 |  100.00 | 
+ src/modules/users/users.routes.ts                     |  100.00 |  100.00 | 
+ src/modules/users/users.schema.ts                     |   50.00 |  100.00 | 
+ src/modules/users/users.service.ts                    |  100.00 |   94.25 | 69,80,101-103
+ src/modules/vendors/vendors.controller.ts             |  100.00 |  100.00 | 
+ src/modules/vendors/vendors.repository.ts             |  100.00 |  100.00 | 
+ src/modules/vendors/vendors.routes.ts                 |  100.00 |  100.00 | 
+ src/modules/vendors/vendors.schema.ts                 |  100.00 |  100.00 | 
+ src/modules/vendors/vendors.service.ts                |  100.00 |  100.00 | 
+ src/schemas.ts                                        |  100.00 |  100.00 | 
+ src/storage/LocalStorage.ts                           |  100.00 |   96.15 | 18
+ src/storage/index.ts                                  |  100.00 |   87.50 | 12
+ tests/helpers/setup.ts                                |  100.00 |   74.07 | 15-16,18,30,40-41,43
+ tests/helpers/testkit.ts                              |  100.00 |   98.31 | 33,172
+-------------------------------------------------------|---------|---------|-------------------
+
+ 142 pass
+ 0 fail
+ 496 expect() calls
+Ran 142 tests across 12 files. [77.65s]

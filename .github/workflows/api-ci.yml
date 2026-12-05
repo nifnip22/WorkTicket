@@ -1,0 +1,72 @@
+name: WorkTicket API CI
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'workticket_api/**'
+      - '.github/workflows/api-ci.yml'
+  pull_request:
+    paths:
+      - 'workticket_api/**'
+      - '.github/workflows/api-ci.yml'
+
+jobs:
+  test:
+    name: Typecheck & Integration Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: workticket_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d workticket_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    defaults:
+      run:
+        working-directory: workticket_api
+
+    env:
+      NODE_ENV: test
+      PORT: 3001
+      DATABASE_URL: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/workticket_test
+      JWT_ACCESS_SECRET: ci-access-secret-minimal-32-karakter-dummy
+      JWT_REFRESH_SECRET: ci-refresh-secret-minimal-32-karakter-dummy
+      JWT_ACCESS_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRES_IN: 14d
+      STORAGE_DRIVER: local
+      UPLOAD_DIR: /tmp/workticket-test-uploads
+      FIREBASE_SERVICE_ACCOUNT: ''
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Generate Prisma Client
+        run: bunx --bun prisma generate
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Run database migrations
+        run: bunx --bun prisma migrate deploy
+
+      - name: Run unit & integration tests with coverage
+        run: bun run test:coverage

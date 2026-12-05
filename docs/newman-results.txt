@@ -1,0 +1,183 @@
+(node:479302) [DEP0176] DeprecationWarning: fs.F_OK is deprecated, use fs.constants.F_OK instead
+(Use `node --trace-deprecation ...` to show where the warning was created)
+newman
+
+WorkTicket API
+
+❏ 1. Health
+↳ Cek server
+  GET http://localhost:3000/api/v1/health [200 OK, 983B, 122ms]
+  ✓  Status 200
+  ✓  status ok
+
+❏ 2. Auth (login tiga peran)
+↳ Login admin
+  POST http://localhost:3000/api/v1/auth/login [200 OK, 1.69kB, 388ms]
+  ✓  Login berhasil (200)
+
+↳ Login vendor
+  POST http://localhost:3000/api/v1/auth/login [200 OK, 1.78kB, 251ms]
+  ✓  Login berhasil (200)
+
+↳ Login teknisi
+  POST http://localhost:3000/api/v1/auth/login [200 OK, 1.78kB, 248ms]
+  ✓  Login berhasil (200)
+
+↳ Profil teknisi (GET /auth/me)
+  GET http://localhost:3000/api/v1/auth/me [200 OK, 1.2kB, 11ms]
+  ✓  Status 200
+  ✓  peran technician dan punya vendor
+
+↳ Refresh token teknisi (rotasi)
+  POST http://localhost:3000/api/v1/auth/refresh [200 OK, 1.52kB, 23ms]
+  ✓  Status 200
+  ✓  refresh token baru berbeda
+
+❏ 3. Admin: buat dan ubah tiket
+↳ Buat tiket
+  POST http://localhost:3000/api/v1/tickets [201 Created, 1.82kB, 72ms]
+  ✓  Status 201
+  ✓  status open dan bernomor WT-
+
+↳ Daftar tiket (admin)
+  GET http://localhost:3000/api/v1/tickets?status=open&limit=10 [200 OK, 2.05kB, 20ms]
+  ✓  Status 200
+  ✓  ada meta.total
+
+↳ Detail tiket
+  GET http://localhost:3000/api/v1/tickets/8bc74aac-8e9a-45ef-b75f-20ca0504e896 [200 OK, 1.82kB, 18ms]
+  ✓  Status 200
+  ✓  riwayat berisi 1 baris
+
+↳ Ubah data tiket (butuh version)
+  PATCH http://localhost:3000/api/v1/tickets/8bc74aac-8e9a-45ef-b75f-20ca0504e896 [200 OK, 1.83kB, 30ms]
+  ✓  Status 200
+  ✓  priority berubah dan version naik
+
+↳ Ubah dengan version usang: 409 VERSION_CONFLICT
+  PATCH http://localhost:3000/api/v1/tickets/8bc74aac-8e9a-45ef-b75f-20ca0504e896 [409 Conflict, 1.1kB, 7ms]
+  ✓  Status 409
+  ✓  VERSION_CONFLICT dengan versi terbaru
+
+❏ 4. Vendor: tugaskan teknisi
+↳ Daftar tiket (vendor, hanya milik vendornya)
+  GET http://localhost:3000/api/v1/tickets [200 OK, 6.72kB, 15ms]
+  ✓  Status 200
+  ✓  semua tiket milik satu vendor
+
+↳ Detail tiket (cek can_assign)
+  GET http://localhost:3000/api/v1/tickets/8bc74aac-8e9a-45ef-b75f-20ca0504e896 [200 OK, 1.82kB, 11ms]
+  ✓  Status 200
+  ✓  vendor boleh menugaskan
+
+↳ Tugaskan teknisi
+  POST http://localhost:3000/api/v1/tickets/8bc74aac-8e9a-45ef-b75f-20ca0504e896/assign [200 OK, 2.16kB, 46ms]
+  ✓  Status 200
+  ✓  status assigned
+
+❏ 5. Teknisi: kerjakan tiket
+↳ Daftar tiket saya
+  GET http://localhost:3000/api/v1/tickets [200 OK, 4.26kB, 18ms]
+  ✓  Status 200
+  ✓  tiket yang ditugaskan terlihat
+
+↳ Detail (cek allowed_transitions)
+  GET http://localhost:3000/api/v1/tickets/8bc74aac-8e9a-45ef-b75f-20ca0504e896 [200 OK, 2.17kB, 12ms]
+  ✓  Status 200
+  ✓  boleh mulai bekerja
+
+↳ Mulai bekerja (in_progress)
+  POST http://localhost:3000/api/v1/tickets/8bc74aac-8e9a-45ef-b75f-20ca0504e896/transition [200 OK, 2.41kB, 31ms]
+  ✓  Status 200
+  ✓  status in_progress
+
+↳ Tulis komentar
+  POST http://localhost:3000/api/v1/tickets/8bc74aac-8e9a-45ef-b75f-20ca0504e896/comments [201 Created, 1.24kB, 32ms]
+  ✓  Status 201
+  ✓  komentar milik teknisi
+
+↳ Daftar komentar
+  GET http://localhost:3000/api/v1/tickets/8bc74aac-8e9a-45ef-b75f-20ca0504e896/comments [200 OK, 1.28kB, 14ms]
+  ✓  Status 200
+  ✓  ada 1 komentar
+
+↳ Unggah bukti foto (after)
+  POST http://localhost:3000/api/v1/tickets/8bc74aac-8e9a-45ef-b75f-20ca0504e896/attachments (node:479302) [DEP0044] DeprecationWarning: The `util.isArray` API is deprecated. Please use `Array.isArray()` instead.
+[201 Created, 1.38kB, 60ms]
+  ✓  Status 201
+  ✓  lampiran after tersimpan
+
+↳ Ajukan review (waiting_review)
+  POST http://localhost:3000/api/v1/tickets/8bc74aac-8e9a-45ef-b75f-20ca0504e896/transition [200 OK, 3.09kB, 61ms]
+  ✓  Status 200
+  ✓  status waiting_review
+
+❏ 6. Admin: review hasil
+↳ Detail (cek allowed_transitions)
+  GET http://localhost:3000/api/v1/tickets/8bc74aac-8e9a-45ef-b75f-20ca0504e896 [200 OK, 3.12kB, 12ms]
+  ✓  Status 200
+  ✓  admin boleh menyetujui
+
+↳ Setujui (completed)
+  POST http://localhost:3000/api/v1/tickets/8bc74aac-8e9a-45ef-b75f-20ca0504e896/transition [200 OK, 3.33kB, 35ms]
+  ✓  Status 200
+  ✓  status completed
+
+↳ Detail akhir + riwayat status
+  GET http://localhost:3000/api/v1/tickets/8bc74aac-8e9a-45ef-b75f-20ca0504e896 [200 OK, 3.33kB, 16ms]
+  ✓  Status 200
+  ✓  riwayat lengkap
+
+❏ 7. Admin: kelola vendor dan akun
+↳ Daftar vendor
+  GET http://localhost:3000/api/v1/vendors [200 OK, 2.29kB, 11ms]
+  ✓  Status 200
+
+↳ Buat vendor
+  POST http://localhost:3000/api/v1/vendors [201 Created, 1.18kB, 7ms]
+  ✓  Status 201
+
+↳ Daftar pengguna
+  GET http://localhost:3000/api/v1/users?role=technician [200 OK, 3.2kB, 10ms]
+  ✓  Status 200
+
+↳ Buat akun teknisi
+  POST http://localhost:3000/api/v1/users [201 Created, 1.25kB, 331ms]
+  ✓  Status 201
+  ✓  vendor_id sesuai
+
+❏ 8. Contoh error (untuk demo)
+↳ Login salah: 401 INVALID_CREDENTIALS
+  POST http://localhost:3000/api/v1/auth/login [401 Unauthorized, 1.08kB, 276ms]
+  ✓  Status 401
+  ✓  kode error
+
+↳ Teknisi membuka daftar pengguna: 403
+  GET http://localhost:3000/api/v1/users [403 Forbidden, 1.01kB, 4ms]
+  ✓  Status 403
+  ✓  kode error
+
+❏ 9. Logout
+↳ Logout teknisi
+  POST http://localhost:3000/api/v1/auth/logout [204 No Content, 806B, 11ms]
+  ✓  Logout berhasil (204)
+
+┌─────────────────────────┬───────────────────┬───────────────────┐
+│                         │          executed │            failed │
+├─────────────────────────┼───────────────────┼───────────────────┤
+│              iterations │                 1 │                 0 │
+├─────────────────────────┼───────────────────┼───────────────────┤
+│                requests │                31 │                 0 │
+├─────────────────────────┼───────────────────┼───────────────────┤
+│            test-scripts │                31 │                 0 │
+├─────────────────────────┼───────────────────┼───────────────────┤
+│      prerequest-scripts │                 2 │                 0 │
+├─────────────────────────┼───────────────────┼───────────────────┤
+│              assertions │                55 │                 0 │
+├─────────────────────────┴───────────────────┴───────────────────┤
+│ total run duration: 2.8s                                        │
+├─────────────────────────────────────────────────────────────────┤
+│ total data received: 36.28kB (approx)                           │
+├─────────────────────────────────────────────────────────────────┤
+│ average response time: 71ms [min: 4ms, max: 388ms, s.d.: 104ms] │
+└─────────────────────────────────────────────────────────────────┘
